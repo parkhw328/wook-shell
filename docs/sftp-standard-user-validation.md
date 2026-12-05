@@ -1,6 +1,6 @@
 # Windows 일반 사용자 SFTP 검증
 
-2026-12-05 보고: AD로 관리되는 PC에서 로컬 Administrators 소속이 아닌 Users 권한 계정은 SFTP 업로드에 실패할 수 있습니다. 이 문서는 해당 수정의 범위와 다음 Windows PC에서 수행할 검증을 기록합니다. 수정 소스는 개발 빌드에 반영하며, 기존 `release/1.2.25/` 배포 파일은 변경하지 않습니다.
+2026-12-05 보고: AD로 관리되는 PC에서 로컬 Administrators 소속이 아닌 Users 권한 계정은 SFTP 업로드에 실패할 수 있습니다. 이 문서는 해당 수정의 범위와 다음 Windows PC에서 수행할 검증을 기록합니다. 수정은 Windows 1.2.26에 포함하며, 기존 `release/1.2.25/` 배포 파일은 보존합니다. 배포 파일과 검증 범위는 [1.2.26 릴리스 노트](releases/1.2.26.md)에서 확인할 수 있습니다.
 
 ## 변경과 원인 확인 범위
 
@@ -38,7 +38,7 @@ node tests/ssh/sftp-integration.cjs
 
 ## 이번 환경의 검증 결과
 
-- `python3 scripts/build-windows-linux.py --jobs 4`: 앱·Windows 회귀 테스트 EXE 교차 컴파일, 단일 EXE·ZIP·내장 리소스·DLL 의존성 정적 검사 통과. 수정 EXE는 `build/packages/1.2.25/windows-x64/wShell.exe`에 생성했습니다.
+- `python3 scripts/build-windows-linux.py --jobs 4`: 앱·Windows 회귀 테스트 EXE 교차 컴파일, 단일 EXE·ZIP·내장 리소스·DLL 의존성 정적 검사 통과. 1.2.26 준비 빌드는 `build/packages/1.2.26/windows-x64/wShell.exe`에 생성했습니다. 배포 파일과 출처는 [릴리스 노트](releases/1.2.26.md)에서 확인할 수 있습니다.
 - `python3 -m unittest discover -s tests -p 'test_*.py'`: 호스트 테스트 60개 통과.
 - `node --check tests/ssh/sftp-integration.cjs`: JavaScript 구문 검사 통과.
 - 변경 문서의 상대 링크·경로와 `git diff --check`: 확인 완료.
