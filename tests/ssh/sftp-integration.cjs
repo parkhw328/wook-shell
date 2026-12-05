@@ -22,7 +22,9 @@ const clients=new Set();const server=new Server({hostKeys:[key]},client=>{
   const timer=setTimeout(()=>{test.kill();for(const c of clients)c.end();},60000);
   const code=await new Promise(resolve=>test.on('close',resolve));clearTimeout(timer);assert.equal(code,0);
   assert.ok(events.initialWindow>=2*1024*1024,'SFTP must advertise a bulk-transfer window from connection start');
+  assert.deepEqual(fs.readFileSync(path.join(remote,'standard-user.bin')),payload,'non-administrator caller uploads exact bytes from a read-only source');
+  assert.deepEqual(fs.readFileSync(path.join(local,'standard-user-copy.bin')),payload,'non-administrator caller downloads exact bytes');
   assert.deepEqual(fs.readFileSync(path.join(local,'한글-🙂.bin')),payload,'download and cancellation preserve exact bytes');
-  assert.deepEqual(fs.readdirSync(remote).filter(n=>!n.startsWith('.wshell-')).sort(),['denied-open.bin','denied-read.bin','slow.bin','안녕하세요.txt'].sort());
+  assert.deepEqual(fs.readdirSync(remote).filter(n=>!n.startsWith('.wshell-')).sort(),['denied-open.bin','denied-read.bin','slow.bin','standard-user.bin','안녕하세요.txt'].sort());
   console.log('PASS: independent SFTP server + SHA-256 byte equality ('+artifact+')');
 })().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>{for(const c of clients)c.end();server.close();});

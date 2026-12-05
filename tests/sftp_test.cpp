@@ -5,6 +5,7 @@
 #include <thread>
 namespace fs = std::filesystem;
 void require(bool ok,const char *message){if(!ok)throw std::runtime_error(message);}
+#include "sftp_permissions_test.inc"
 int wmain() {
     try {
         wchar_t port[32],pin[256],root[32768];
@@ -36,6 +37,7 @@ int wmain() {
             std::cout<<"Upload milliseconds: "<<GetTickCount64()-started<<'\n';
             return 0;
         }
+        testNonAdminTransfer(fs::path(root));
         auto entries=client.list(L"/");require(!entries.empty(),"listing empty");
         client.mkdir(L"/새 폴더");require(client.canonical(L"/새 폴더/..")==L"/","canonical parent");
         auto local=(fs::path(root)/L"payload.bin").wstring();auto downloaded=(fs::path(root)/L"한글-🙂.bin").wstring();

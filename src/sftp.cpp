@@ -4,6 +4,7 @@
 #include <memory>
 #include <algorithm>
 #include <objbase.h>
+#include <sddl.h>
 #ifdef WOOK_SFTP_TEST
 #include <cstdio>
 #endif
@@ -33,6 +34,38 @@ struct Handle {
     HANDLE release() { auto out = value; value = nullptr; return out; }
 };
 void require(bool ok, const char *message) { if (!ok) throw std::runtime_error(message); }
+void requireWindows(bool ok, const char *message) {
+    if (!ok) {
+        auto error = GetLastError();
+        throw std::runtime_error(std::string(message) + " (Windows error " + std::to_string(error) + ").");
+    }
+}
+struct LocalMemory {
+    void *value{};
+    ~LocalMemory() { if (value) LocalFree(value); }
+};
+struct PipeSecurity {
+    LocalMemory descriptor;
+    PipeSecurity() {
+        Handle token;
+        requireWindows(OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token.value), "Cannot identify the SFTP user");
+        DWORD size{};
+        GetTokenInformation(token.value, TokenUser, nullptr, 0, &size);
+        requireWindows(size != 0, "Cannot read the SFTP user identity");
+        std::vector<BYTE> buffer(size);
+        requireWindows(GetTokenInformation(token.value, TokenUser, buffer.data(), size, &size), "Cannot read the SFTP user identity");
+        LocalMemory sid;
+        requireWindows(ConvertSidToStringSidW(reinterpret_cast<TOKEN_USER *>(buffer.data())->User.Sid,
+            reinterpret_cast<LPWSTR *>(&sid.value)), "Cannot identify the SFTP user");
+        // The default named-pipe DACL can leave a standard user without write
+        // access. Both ends are opened here, then only the writer is inherited
+        // by our SSH child. Grant this user explicitly, including AD accounts;
+        // do not depend on Administrators or grant access to other users.
+        auto sddl = L"D:P(A;;GRGW;;;" + std::wstring(static_cast<wchar_t *>(sid.value)) + L")";
+        requireWindows(ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.c_str(), SDDL_REVISION_1,
+            reinterpret_cast<PSECURITY_DESCRIPTOR *>(&descriptor.value), nullptr), "Cannot secure the SFTP pipe");
+    }
+};
 void reserveDownloadSpace(HANDLE file, uint64_t size) {
     require(size <= INT64_MAX, "The remote file is too large for a Windows file.");
     // Reserve space once, before READ requests are in flight. Growing the
@@ -101,11 +134,13 @@ Client::Client(HWND owner, HANDLE job, const std::wstring &session, bool saved, 
     // An overlapped read wakes on data, exit or timeout instead of sleeping
     // after every empty PeekNamedPipe (which throttled fast downloads).
     auto pipeName = L"\\\\.\\pipe\\wShell-sftp-" + uniqueName();
+    PipeSecurity pipeSecurity;
+    SECURITY_ATTRIBUTES pipeAttributes{sizeof(pipeAttributes), pipeSecurity.descriptor.value, FALSE};
     outRead.value = CreateNamedPipeW(pipeName.c_str(), PIPE_ACCESS_INBOUND | FILE_FLAG_OVERLAPPED | FILE_FLAG_FIRST_PIPE_INSTANCE,
-        PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS, 1, 65536, 65536, 0, nullptr);
-    require(outRead.value != INVALID_HANDLE_VALUE, "Cannot create SFTP output pipe.");
+        PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS, 1, 65536, 65536, 0, &pipeAttributes);
+    requireWindows(outRead.value != INVALID_HANDLE_VALUE, "Cannot create SFTP output pipe");
     outWrite.value = CreateFileW(pipeName.c_str(), GENERIC_WRITE, 0, &sa, OPEN_EXISTING, 0, nullptr);
-    require(outWrite.value != INVALID_HANDLE_VALUE, "Cannot open SFTP output pipe.");
+    requireWindows(outWrite.value != INVALID_HANDLE_VALUE, "Cannot open SFTP output pipe");
     event.value = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     require(event.value != nullptr, "Cannot create SFTP read event.");
     OVERLAPPED connection{};connection.hEvent=event.value;
@@ -190,8 +225,10 @@ void Client::rename(const std::wstring &from, const std::wstring &to) { require(
 void Client::remove(const std::wstring &path, bool directory) { check(wsftp_remove(codec, wook::utf8(path).c_str(), directory)); }
 void Client::upload(const std::wstring &local, const std::wstring &remote, bool replace, const std::function<void(uint64_t,uint64_t)> &progress) {
     Handle file{CreateFileW(local.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_SEQUENTIAL_SCAN, nullptr)};
+    requireWindows(file.value != INVALID_HANDLE_VALUE, "Cannot open the local upload file. Check read permissions and whether another application has locked it");
     BY_HANDLE_FILE_INFORMATION info{};
-    require(file.value != INVALID_HANDLE_VALUE && GetFileInformationByHandle(file.value, &info) && !(info.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)), "Select a regular local file; links and folders are not transferred.");
+    requireWindows(GetFileInformationByHandle(file.value, &info), "Cannot inspect the local upload file");
+    require(!(info.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)), "Select a regular local file; links and folders are not transferred.");
     WsFtpAttrs target{}; bool found = exists(remote, &target);
     require(!found || (replace && (target.permissions & 0170000) == 0100000), "The remote destination exists or is not a regular file. Refresh and confirm replacement.");
     require(!found || wsftp_atomic_replace(codec), "This server does not support atomic replacement. Choose a different filename.");

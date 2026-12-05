@@ -80,7 +80,7 @@ node tests/ssh/scroll-integration.cjs --follow-output
 node tests/ssh/scroll-integration.cjs --block-mouse
 node tests/ssh/scroll-integration.cjs --no-mouse
 node tests/ssh/integration.cjs
-node tests/ssh/sftp-integration.cjs
+node tests/ssh/sftp-integration.cjs # 일반 사용자 권한·읽기 전용 원본·양방향 전송
 node tests/ssh/sftp-cancel-integration.cjs # 64MB 업로드·다운로드 취소, 재연결, 크기 표시
 node tests/ssh/sftp-error-integration.cjs # 권한 오류 후 조작·재시도·F5 재연결
 node tests/ssh/sftp-auth-integration.cjs # 실제 OTP 입력·Enter/Esc·창 포커스 복귀
