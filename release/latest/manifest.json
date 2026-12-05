@@ -1,26 +1,26 @@
 {
-  "version": "1.2.26",
+  "version": "1.2.27",
   "createdBy": "Hyunwook Park",
   "artifacts": [
     {
       "platform": "windows-x64",
       "file": "windows-x64/wShell.exe",
-      "bytes": 3775488,
-      "sha256": "04002b958b98f5067f069df90e469450a9c07d766db25f6dfff409d4b9cc154c"
+      "bytes": 3789824,
+      "sha256": "4e9f00f0ab9166fcee34c09f57b4ba7264e17c97b0bf8acfede3b2d8fd9ad519"
     },
     {
       "platform": "windows-x64",
       "file": "windows-x64/wshell-windows-x64.zip",
-      "bytes": 1726686,
-      "sha256": "4088642a0127cf8823fa1711728ee4d28e97d436b891cd0aa595741bca5a1824"
+      "bytes": 1732374,
+      "sha256": "b557a1e61d381997c0b62684c891fad410a72ac8da764f39e3733205aafe4a7a"
     }
   ],
-  "sourceCommit": "b9d1ba28d45c404a3adee88984e5b4d0fe6d9e03",
+  "sourceCommit": "1b549e354f244d9d5a350522f02046b2ca4cfba1",
   "sourceDirty": false,
   "buildHost": "linux",
   "build": {
-    "version": "1.2.26",
-    "sourceCommit": "b9d1ba28d45c404a3adee88984e5b4d0fe6d9e03",
+    "version": "1.2.27",
+    "sourceCommit": "1b549e354f244d9d5a350522f02046b2ca4cfba1",
     "sourceDirty": false,
     "host": "linux",
     "compiler": "clang version 23.1.2 (https://github.com/llvm/llvm-project.git 85ac560262434c9ccfc0c183ec22d4138ed647fb)",
@@ -46,7 +46,7 @@
       "libmingw32.a": "6d5bc14ef6512f14086cb6363c9eb84a0abf01f78e7eac862b79f939c4dd7e06",
       "libmingwex.a": "eb6aa4217b92a0d261f618abe92bb4807c6d230fbf50d33267651f5dbf84cf63"
     },
-    "binarySha256": "04002b958b98f5067f069df90e469450a9c07d766db25f6dfff409d4b9cc154c"
+    "binarySha256": "4e9f00f0ab9166fcee34c09f57b4ba7264e17c97b0bf8acfede3b2d8fd9ad519"
   },
   "validation": {
     "staticPackage": "passed",
