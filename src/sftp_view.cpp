@@ -5,6 +5,7 @@
 #include "ui.hpp"
 #include "prompt.h"
 #include "file_drag.hpp"
+#include "../build/version.h"
 #include <filesystem>
 #include <thread>
 #include <memory>
@@ -50,6 +51,7 @@ LRESULT CALLBACK headerProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp,UINT_PTR id,D
 struct Result { std::wstring path, message; std::vector<sftp::Entry> entries; bool ok{}, connected{}; };
 struct Browser {
     IDropTarget *dropTargets[2]{};
+    HRESULT dropPathFormat[2]{E_PENDING,E_PENDING};
     IDataObject *dragData{};
     bool dragging=false, dragRemote=false;
     std::vector<sftp::Entry> dragEntries;
@@ -438,8 +440,10 @@ LRESULT CALLBACK viewProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
                 SetWindowSubclass(ListView_GetHeader(list),headerProc,1,0);
                 for(auto [index,title]:{std::pair{0,L"Name"},{1,L"Bytes"},{2,L"Modified"}}){LVCOLUMNW column{};column.mask=LVCF_TEXT|LVCF_WIDTH;column.pszText=(wchar_t *)title;column.cx=100;ListView_InsertColumn(list,index,&column);}
                 b->dropTargets[side]=fileDrag::target(list,
-                    [b,side](IDataObject *data){return !b->busy&&b->connected&&
-                        (data==b->dragData ? (side!=0)!=b->dragRemote : side&&fileDrag::hasPaths(data));},
+                    [b,side](IDataObject *data){
+                        b->dropPathFormat[side]=E_PENDING;
+                        return !b->busy&&b->connected&&
+                            (data==b->dragData ? (side!=0)!=b->dragRemote : side&&fileDrag::hasPaths(data,&b->dropPathFormat[side]));},
                     [b,side](IDataObject *data){return b->dropFiles(side!=0,data);});
             }
             b->readLocal();SetTimer(hwnd,1,100,nullptr);PostMessageW(hwnd,WM_APP+60,0,0);return 0;
@@ -473,6 +477,25 @@ LRESULT CALLBACK viewProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
             return 0;
         case WM_SIZE:b->layout();return 0;
         case WM_COMMAND:b->action(LOWORD(wp));return 0;
+        case WM_CONTEXTMENU: {
+            if((HWND)wp!=b->controls[RemoteList])break;
+            POINT point{(short)LOWORD(lp),(short)HIWORD(lp)};
+            if(point.x==-1 && point.y==-1) {
+                RECT bounds{};GetWindowRect(b->controls[RemoteList],&bounds);
+                point={bounds.left+ui::px(20),bounds.top+ui::px(30)};
+            }
+            auto menu=CreatePopupMenu();if(!menu)return 0;
+            AppendMenuW(menu,MF_STRING,1,L"File drop diagnostics...");
+            int choice=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_RIGHTBUTTON,point.x,point.y,0,hwnd,nullptr);
+            DestroyMenu(menu);
+            if(choice==1) {
+                auto text=std::wstring(L"wShell ")+WSHELL_VERSION_WIDE+L"\r\nREMOTE connected / busy: "+
+                    (b->connected?L"yes":L"no")+L" / "+(b->busy?L"yes":L"no")+L"\r\n"+
+                    fileDrag::diagnostics(b->dropTargets[1],b->dropPathFormat[1]);
+                wsMessageBoxW(b->owner,text.c_str(),L"File drop diagnostics",MB_OK|MB_ICONINFORMATION);
+            }
+            return 0;
+        }
         case WM_SETFOCUS:SetFocus(b->controls[RemoteList]);return 0;
         case WM_NOTIFY: {
             auto h=(NMHDR *)lp;

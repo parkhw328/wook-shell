@@ -16,10 +16,17 @@ HRESULT run(IDataObject *data);
 #ifdef WOOK_UI_TEST
 extern std::function<HRESULT(IDataObject *)> probe;
 #endif
-bool hasPaths(IDataObject *data);
+bool hasPaths(IDataObject *data, HRESULT *result = nullptr);
 std::vector<std::wstring> paths(IDataObject *data);
 using Accept = std::function<bool(IDataObject *)>;
 using Drop = std::function<bool(IDataObject *)>;
 IDropTarget *target(HWND window, Accept accept, Drop drop);
+// Snapshot of this factory's target; no filenames, contents or server details.
+struct TargetStatus {
+    uint64_t entered{}, over{}, dropped{};
+    DWORD offeredEffect{}, returnedEffect{};
+};
+TargetStatus status(IDropTarget *target);
+std::wstring diagnostics(IDropTarget *target, HRESULT pathFormat);
 HRESULT openStream(const std::wstring &path, std::shared_ptr<void> lifetime, IStream **stream);
 }

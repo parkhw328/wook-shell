@@ -4,6 +4,7 @@
 #include <shldisp.h>
 #include <shellapi.h>
 #include <cstring>
+#include <cwchar>
 #include <stdexcept>
 
 namespace fileDrag {
@@ -142,10 +143,19 @@ public:
 };
 class Target final : public IDropTarget {
     LONG refs=1;
-    bool allowed=false;
+    IDataObject *incoming=nullptr;
     Accept accept; fileDrag::Drop drop;
+    void clear() {
+        auto previous=incoming;incoming=nullptr;
+        if(previous)previous->Release();
+    }
+    bool accepts(IDataObject *data) {
+        try { return data && accept(data); } catch (...) { return false; }
+    }
 public:
+    TargetStatus status;
     Target(Accept a,fileDrag::Drop d):accept(std::move(a)),drop(std::move(d)){}
+    ~Target() { clear(); }
     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid,void **out) override {
         if (!out) return E_POINTER; *out=nullptr;
         if (iid!=IID_IUnknown && iid!=IID_IDropTarget) return E_NOINTERFACE;
@@ -154,15 +164,30 @@ public:
     ULONG STDMETHODCALLTYPE AddRef() override { return InterlockedIncrement(&refs); }
     ULONG STDMETHODCALLTYPE Release() override { auto n=InterlockedDecrement(&refs); if(!n)delete this; return n; }
     HRESULT STDMETHODCALLTYPE DragEnter(IDataObject *data,DWORD,POINTL,DWORD *effect) override {
-        try { allowed=accept(data); } catch (...) { allowed=false; }
-        *effect=allowed ? (*effect&DROPEFFECT_COPY) : DROPEFFECT_NONE; return S_OK;
+        if(!effect)return E_POINTER;
+        ++status.entered;status.offeredEffect=*effect;
+        if(data)data->AddRef();
+        clear();incoming=data;
+        *effect=accepts(incoming) ? (*effect&DROPEFFECT_COPY) : DROPEFFECT_NONE;
+        status.returnedEffect=*effect;return S_OK;
     }
-    HRESULT STDMETHODCALLTYPE DragOver(DWORD,POINTL,DWORD *effect) override { *effect=allowed?(*effect&DROPEFFECT_COPY):DROPEFFECT_NONE; return S_OK; }
-    HRESULT STDMETHODCALLTYPE DragLeave() override { allowed=false; return S_OK; }
+    HRESULT STDMETHODCALLTYPE DragOver(DWORD,POINTL,DWORD *effect) override {
+        if(!effect)return E_POINTER;
+        ++status.over;status.offeredEffect=*effect;
+        // Connection/listing/transfer completion can change acceptance while
+        // Explorer stays over the same list. Recheck instead of keeping the
+        // first rejection (or acceptance) for the entire drag.
+        *effect=accepts(incoming) ? (*effect&DROPEFFECT_COPY) : DROPEFFECT_NONE;
+        status.returnedEffect=*effect;return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE DragLeave() override { clear(); return S_OK; }
     HRESULT STDMETHODCALLTYPE Drop(IDataObject *data,DWORD,POINTL,DWORD *effect) override {
+        if(!effect){clear();return E_POINTER;}
+        ++status.dropped;status.offeredEffect=*effect;
         bool copied=false;
-        try { if ((*effect&DROPEFFECT_COPY) && accept(data)) copied=drop(data); } catch (...) {}
-        *effect=copied?DROPEFFECT_COPY:DROPEFFECT_NONE; allowed=false; return S_OK;
+        try { if ((*effect&DROPEFFECT_COPY) && accepts(data)) copied=drop(data); } catch (...) {}
+        *effect=copied?DROPEFFECT_COPY:DROPEFFECT_NONE;
+        status.returnedEffect=*effect;clear();return S_OK;
     }
 };
 // Explorer may retain a stream after DoDragDrop returns. Keep its private files alive.
@@ -230,7 +255,12 @@ HRESULT run(IDataObject *data) {
     else if(FAILED(object->operationResult))hr=object->operationResult;
     object->read={};return hr;
 }
-bool hasPaths(IDataObject *data) { FORMATETC f{CF_HDROP,nullptr,DVASPECT_CONTENT,-1,TYMED_HGLOBAL};return data && data->QueryGetData(&f)==S_OK; }
+bool hasPaths(IDataObject *data,HRESULT *result) {
+    FORMATETC f{CF_HDROP,nullptr,DVASPECT_CONTENT,-1,TYMED_HGLOBAL};
+    auto hr=data?data->QueryGetData(&f):E_POINTER;
+    if(result)*result=hr;
+    return hr==S_OK;
+}
 std::vector<std::wstring> paths(IDataObject *data) {
     FORMATETC f{CF_HDROP,nullptr,DVASPECT_CONTENT,-1,TYMED_HGLOBAL};STGMEDIUM m{};
     if(FAILED(data->GetData(&f,&m)))throw std::runtime_error("Cannot read the dropped files.");
@@ -247,6 +277,38 @@ std::vector<std::wstring> paths(IDataObject *data) {
 IDropTarget *target(HWND window,Accept accept,Drop drop) {
     auto t=new Target(std::move(accept),std::move(drop));auto hr=RegisterDragDrop(window,t);
     if(FAILED(hr)){t->Release();throw std::runtime_error("Cannot enable file drops.");}return t;
+}
+TargetStatus status(IDropTarget *target) {
+    return target?static_cast<Target *>(target)->status:TargetStatus{};
+}
+std::wstring diagnostics(IDropTarget *target,HRESULT pathFormat) {
+    auto hex=[](DWORD value) {
+        wchar_t text[11]{};std::swprintf(text,11,L"0x%08lX",(unsigned long)value);return std::wstring(text);
+    };
+    auto snapshot=status(target);
+    std::wstring text=L"Drop target registered: "+std::wstring(target?L"yes":L"no")+
+        L"\r\nDrag events (enter / over / drop): "+std::to_wstring(snapshot.entered)+L" / "+
+        std::to_wstring(snapshot.over)+L" / "+std::to_wstring(snapshot.dropped)+
+        L"\r\nLast offered / returned effect: "+hex(snapshot.offeredEffect)+L" / "+hex(snapshot.returnedEffect)+
+        L"\r\nFile paths (CF_HDROP): "+(pathFormat==E_PENDING?L"not queried":hex((DWORD)pathFormat));
+    HANDLE raw{};
+    if(OpenProcessToken(GetCurrentProcess(),TOKEN_QUERY,&raw)) {
+        struct Token {HANDLE value;~Token(){CloseHandle(value);}} token{raw};
+        TOKEN_ELEVATION elevation{};DWORD size{};
+        if(GetTokenInformation(token.value,TokenElevation,&elevation,sizeof(elevation),&size))
+            text+=L"\r\nProcess elevated: "+std::wstring(elevation.TokenIsElevated?L"yes":L"no");
+        else text+=L"\r\nProcess elevated: unknown (Windows error "+std::to_wstring(GetLastError())+L")";
+        size=0;GetTokenInformation(token.value,TokenIntegrityLevel,nullptr,0,&size);
+        std::vector<BYTE> buffer(size);
+        if(size && GetTokenInformation(token.value,TokenIntegrityLevel,buffer.data(),size,&size)) {
+            auto sid=((TOKEN_MANDATORY_LABEL *)buffer.data())->Label.Sid;
+            if(IsValidSid(sid) && *GetSidSubAuthorityCount(sid)>0)
+                text+=L"\r\nProcess integrity: "+hex(*GetSidSubAuthority(sid,*GetSidSubAuthorityCount(sid)-1));
+            else text+=L"\r\nProcess integrity: unknown";
+        } else text+=L"\r\nProcess integrity: unknown (Windows error "+std::to_wstring(GetLastError())+L")";
+    } else text+=L"\r\nProcess permissions: unknown (Windows error "+std::to_wstring(GetLastError())+L")";
+    text+=L"\r\n\r\nTry dragging a file over REMOTE before opening this report. Zero enter events means this tab has not received an OLE drag.\r\nSelect this text and press Ctrl+C to copy. File names, paths and server details are not included.";
+    return text;
 }
 HRESULT openStream(const std::wstring &path,std::shared_ptr<void> lifetime,IStream **stream) {
     if(!stream)return E_POINTER;*stream=nullptr;IStream *inner=nullptr;

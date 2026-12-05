@@ -21,6 +21,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build.ps1 -EngineOnl
 
 [빌드 문제 해결](build-troubleshooting.md)
 
+CTest의 `file-drag` 검사는 연결·목록 조회·전송 상태가 드래그 도중 바뀔 때의 수락 갱신, 복사 전용 효과, 취소와 COM 데이터 수명을 검사합니다. 실제 Explorer의 포인터 전달은 [일반 사용자 SFTP 검증 절차](sftp-standard-user-validation.md)를 따릅니다. 콜백 직접 호출 검사와 실제 Windows Explorer 검증은 구분합니다.
+
 ## Linux에서 Windows 교차 빌드
 
 Linux x86_64에서도 Windows EXE와 ZIP을 만들 수 있습니다. Python 3.12 이상과 인터넷 연결이 필요하며, 컴파일러 실행에는 `GLIBCXX_3.4.30`을 제공하는 호환 libstdc++가 필요합니다. 현재 Rocky Linux 9 / glibc 2.34 환경에서 아래 호스트 런타임 설정으로 검증했습니다. 아래 명령은 고정 버전·SHA-256으로 검증한 LLVM-MinGW, CMake, Ninja와 PuTTY 소스를 `.tools/`, `.deps/`에 준비합니다. 시스템 전역에 컴파일러를 설치하지 않습니다.

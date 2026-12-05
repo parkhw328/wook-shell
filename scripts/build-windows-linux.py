@@ -61,7 +61,7 @@ def main():
         f"-DCMAKE_RC_COMPILER={llvm}/x86_64-w64-mingw32-windres",
         f"-DWSHELL_ROOT={ROOT}")
     run(cmake, "--build", build, "--target", "WookShell", "ui-smoke-tests", "core-tests",
-        "ime-tests", "sftp-tests", "sftp-codec-tests", "launch-relay-tests", "local-input-probe", "plink", "--parallel", args.jobs)
+        "ime-tests", "sftp-tests", "sftp-codec-tests", "file-drag-tests", "launch-relay-tests", "local-input-probe", "plink", "--parallel", args.jobs)
     run(sys.executable, ROOT / "scripts/record-windows-build.py", "--build", build)
     output = ROOT / "build/packages" / version / "windows-x64"
     run(sys.executable, ROOT / "scripts/package.py", "--binary", build / "wShell.exe", "--output", output)

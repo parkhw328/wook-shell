@@ -1,6 +1,8 @@
 # Windows 일반 사용자 SFTP 검증
 
-2026-12-05 보고: AD로 관리되는 PC에서 로컬 Administrators 소속이 아닌 Users 권한 계정은 SFTP 업로드에 실패할 수 있습니다. 이 문서는 해당 수정의 범위와 다음 Windows PC에서 수행할 검증을 기록합니다. 수정은 Windows 1.2.26에 포함하며, 기존 `release/1.2.25/` 배포 파일은 보존합니다. 배포 파일과 검증 범위는 [1.2.26 릴리스 노트](releases/1.2.26.md)에서 확인할 수 있습니다.
+2026-12-05 보고: AD로 관리되는 PC에서 로컬 Administrators 소속이 아닌 Users 권한 계정은 SFTP 업로드에 실패할 수 있습니다. 이후 사용자는 **`>` 버튼은 정상이며, 일반 실행 상태에서 바탕화면·다운로드 등 일반 폴더의 파일을 준비가 끝난 REMOTE 목록에 새로 끌어도 계속 거절된다**고 확인했습니다. 작업 관리자의 권한 상승 상태는 확인하지 못했습니다.
+
+1.2.26의 파이프 권한 변경은 이 드래그 전용 증상의 해결로 확정하지 않습니다. 기존 변경·검증 범위는 [1.2.26 릴리스 노트](releases/1.2.26.md)에 보존하고, 드래그 상태 갱신과 진단 추가는 [1.2.27 릴리스 노트](releases/1.2.27.md)에 기록합니다.
 
 ## 변경과 원인 확인 범위
 
@@ -36,7 +38,26 @@ node tests/ssh/sftp-integration.cjs
 3. 다운로드와 같은 탭에서의 재시도를 확인하고, 다른 탭의 연결이 유지되는지 확인합니다.
 4. 실패하면 오류 문구와 Windows 오류 번호, 연결·목록 조회 성공 여부, 버튼/끌어 놓기 중 어떤 방식이었는지를 기록합니다. 로컬 파일 ACL, 서버 권한, 조직의 실행 제한은 각각 확인해야 합니다.
 
-## 이번 환경의 검증 결과
+## 계속되는 Explorer 드롭 거절 진단
+
+1. 기존 wShell 창을 모두 종료하고 1.2.27 EXE를 일반 실행합니다. 원래 계정과 SFTP 대상 폴더를 사용합니다.
+2. REMOTE 목록이 준비된 뒤 일반 로컬 파일을 목록 안에 끌어 놓습니다. 거절 표시가 나면 드래그를 취소합니다.
+3. REMOTE 파일 목록을 우클릭하고 **File drop diagnostics...**를 선택합니다. 본문을 선택해 복사합니다. 진단 보고서는 디스크에 자동 저장하거나 외부로 전송하지 않습니다.
+4. `Drag events`의 enter가 0이면 이 탭이 OLE 드래그를 받은 적이 없다는 뜻입니다. 드래그를 실제로 시도했는지와 실행 권한·Windows의 전달 경로를 확인합니다. enter가 증가하면 `CF_HDROP`, offered/returned effect, connected/busy를 보고 앱의 수락 판단을 구분합니다. CF_HDROP `0x00000000`은 파일 경로 형식이 제공된다는 뜻이고, 반환 effect의 `0x00000001`은 복사 허용입니다.
+
+진단에는 현재 프로세스의 `TokenElevation`과 무결성 수준이 포함됩니다. 조회할 수 없으면 `unknown`과 Windows 오류 번호를 표시하며, 일반 실행이라는 사용자 설명만으로 이 값을 추정하지 않습니다. [Windows의 UIPI 설명](https://learn.microsoft.com/en-us/troubleshoot/power-platform/power-automate/desktop-flows/ui-automation/uipi-issues)은 실행 권한 차이에 따른 제한을 설명하지만, 현재 보고가 그 제한 때문이라는 증거는 아직 없습니다. 관리자 실행, 메시지 필터 완화나 조직 보안 정책 변경을 해결책으로 적용하지 않습니다.
+
+## 드래그 상태 회귀 검사
+
+`tests/file_drag_test.cpp`는 실제 등록한 드롭 대상의 콜백을 호출하여 작업 중→준비 완료→다시 작업 중, 복사 전용 효과, 거절·취소와 데이터 참조 수명을 검사합니다. 상태가 바뀌면 같은 드래그의 수락 판단도 바뀌어야 합니다. 첫 진입의 거절을 계속 유지하던 기존 구현에서 실패하는 회귀 검사입니다. 이 결함은 사용자에게서 확인한 **준비 후 새로 시작해도 계속 거절되는 증상**과 구분합니다.
+
+```powershell
+.tools\cmake-4.4.4-windows-x86_64\bin\ctest.exe --test-dir build/native/workspace -R '^file-drag$' --output-on-failure
+```
+
+실제 Explorer 전달을 우회하는 콜백 검사만으로 사용자 PC의 문제 해결을 판정하지 않습니다. Linux/Wine의 외부 프로세스 OLE 검사도 Windows/AD Users·NGS 실기 검증을 대신하지 않습니다. 실행한 검사와 남은 항목은 [1.2.27 릴리스 노트](releases/1.2.27.md)를 따릅니다.
+
+## 1.2.26 준비 환경의 검증 결과
 
 - `python3 scripts/build-windows-linux.py --jobs 4`: 앱·Windows 회귀 테스트 EXE 교차 컴파일, 단일 EXE·ZIP·내장 리소스·DLL 의존성 정적 검사 통과. 1.2.26 준비 빌드는 `build/packages/1.2.26/windows-x64/wShell.exe`에 생성했습니다. 배포 파일과 출처는 [릴리스 노트](releases/1.2.26.md)에서 확인할 수 있습니다.
 - `python3 -m unittest discover -s tests -p 'test_*.py'`: 호스트 테스트 60개 통과.
