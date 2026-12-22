@@ -25,11 +25,12 @@ static void testLaunch(const std::wstring &data) {
     check(launch.profile.user == L"deploy" && launch.profile.host == L"Example.invalid" && launch.profile.port == 2222, "PuTTY launch options");
     check(std::wstring_view(launch.password.data(), launch.password.size()) == L"한글 password & | \\\"", "Password is preserved literally");
     auto p = wook::resolveLaunchProfile(launch);
+    auto sidebar = wook::loadProfiles();
     check(wook::loadProfiles().size() == 1 && p.name == L"서울 launch" && !wook::loadProfiles()[0].passwordSaved, "New host saved without persisting launch password");
     p.alias = L"Preserved alias"; p.fontSize = 16;
     wook::saveProfile(p, p.name, wook::PasswordAction::replace, L"previous saved password");
     auto repeat = parse({L"--host", L"example.invalid", L"--user", L"deploy", L"--port", L"2222"});
-    auto reused = wook::resolveLaunchProfile(repeat);
+    auto reused = wook::resolveLaunchProfile(repeat, sidebar);
     check(reused.name == p.name && reused.alias == p.alias && reused.fontSize == 16 && reused.passwordSaved && wook::loadProfiles().size() == 1,
           "Same endpoint reuses host and preserves customized settings and saved password");
     char *secret = nullptr;
@@ -53,6 +54,8 @@ static void testLaunch(const std::wstring &data) {
     check(GetFileAttributesW(path) == INVALID_FILE_ATTRIBUTES, "Unused password record is removed on teardown"); free(path);
     auto collision = parse({L"other.invalid", L"--name", L"서울 launch"});
     rejects([&] { wook::resolveLaunchProfile(collision); }, "Name collision cannot overwrite another destination");
+    sidebar.front().host = L"other.invalid"; sidebar.front().port = 22; sidebar.front().user.clear();
+    rejects([&] { wook::resolveLaunchProfile(collision, sidebar); }, "Stale sidebar cannot redirect a named launch");
     check(wook::loadProfiles().size() == 1, "Collision leaves saved hosts unchanged");
     auto otherAccount = parse({L"other@example.invalid", L"-P", L"2222"});
     wook::resolveLaunchProfile(otherAccount);

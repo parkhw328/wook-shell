@@ -89,7 +89,10 @@ def build_provenance():
 
 
 def validation_note(manifest):
-    if manifest.get("validation", {}).get("windowsRuntime") == "not-run":
+    runtime = manifest.get("validation", {}).get("windowsRuntime")
+    if runtime == "partial-vm":
+        return "Linux cross-build and static checks passed. Selected Windows VM tests passed. NGS testing has not been run."
+    if runtime == "not-run":
         return "Linux cross-build; static package checks passed. Windows runtime / NGS testing has not been run."
     return ""
 

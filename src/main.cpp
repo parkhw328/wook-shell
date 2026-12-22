@@ -58,7 +58,7 @@ struct Tab {
     HWND terminal = nullptr;
     HANDLE process = nullptr;
     DWORD pid = 0;
-    bool preview = false, transient = false, closing = false, ended = false, files = false;
+    bool preview = false, transient = false, configuring = false, closing = false, ended = false, files = false;
     ~Tab() { if (process) CloseHandle(process); }
 };
 struct Hit { RECT rect; int index; bool close; };
@@ -134,6 +134,8 @@ struct App {
     void select(int index);
     void focusActive();
     void refreshPaneFocus();
+    void launch(const wook::LaunchRequest &request);
+    void attachTerminal(HWND terminal, DWORD pid);
     void connect(const Profile &profile, bool saved, bool preview = false, bool advanced = false, bool files = false, std::wstring_view password = {}, const std::wstring &remotePath = {});
     void localShell(bool powershell = false);
     int tabIndex(uint64_t id) const;
@@ -621,7 +623,7 @@ void App::layout(bool revealTab) {
     auto range = strip.overflow ? std::to_wstring(tabScroll + 1) + L"–" + std::to_wstring(std::min((int)tabs.size(), tabScroll + strip.capacity)) + L" / " : L"";
     auto listText = range + std::to_wstring(tabs.size()) + (strip.overflow ? L" ▾" : L" tabs ▾");
     if (ui::value(control(TabsList)) != listText) SetWindowTextW(control(TabsList), listText.c_str());
-    for (int i = 0; i < 32; ++i) {
+    for (int i = 0; i < wook::maxTabs; ++i) {
         TOOLINFOW tip{sizeof(tip)}; tip.hwnd = hwnd; tip.uId = 1000 + i;
         if (i >= tabScroll && i < std::min((int)tabs.size(), tabScroll + strip.capacity))
             tip.rect = ui::rect(sidebar + 112 + (strip.overflow ? 36 : 0) + (i - tabScroll) * strip.width,
@@ -853,10 +855,17 @@ void App::paint(HDC dc) {
     if (active < 0 || !tabs[active]->transient || tabs[active]->preview || tabs[active]->profile.protocol == L"local")
         ui::label(dc, L"NATIVE  ·  WINDOWS x64", ui::rect(width - 200, height - 30, 180, 26), ui::TextSize::caption, ui::muted, false, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
 }
+void App::launch(const wook::LaunchRequest &request) {
+    auto profile = wook::resolveLaunchProfile(request, profiles);
+    connect(profile, true, false, false, request.files, {request.password.data(), request.password.size()}, request.remotePath);
+}
 void App::connect(const Profile &requested, bool saved, bool preview, bool advanced, bool files, std::wstring_view password, const std::wstring &remotePath) {
     Profile profile = requested;
     if (files && profile.protocol != L"ssh") throw std::runtime_error("SFTP requires an SSH host.");
-    if (tabs.size() >= 32) throw std::runtime_error("Close a tab before opening more than 32 sessions.");
+    // Queued launches can run before the timer reaps the last batch of closed terminals.
+    if (tabs.size() >= wook::maxTabs) poll();
+    if (tabs.size() >= wook::maxTabs) throw std::runtime_error("Close a tab before opening more than 32 sessions.");
+    if (saved && std::find(profiles.begin(), profiles.end(), profile) == profiles.end()) refreshConnections();
     bool local = profile.protocol == L"local";
     if (!preview && !advanced && !local) wook::validateProfile(profile);
     if (!preview && !advanced && profile.protocol == L"ssh" && !profile.keyFile.empty()) {
@@ -900,7 +909,7 @@ void App::connect(const Profile &requested, bool saved, bool preview, bool advan
     }
     std::wstring args = wook::quoteArg(engine) + L" --terminal -load " + wook::quoteArg(tab->storageName);
     if (preview) args += L" -wook-preview";
-    if (advanced) args += L" -wook-config";
+    if (advanced) { tab->configuring = true; args += L" -wook-config"; }
     if (local) args += L" -wook-local";
     SetEnvironmentVariableW(L"WOOK_PARENT_HWND", std::to_wstring((uintptr_t)hwnd).c_str());
     SetEnvironmentVariableW(L"WOOK_PARENT_PID", std::to_wstring(GetCurrentProcessId()).c_str());
@@ -983,14 +992,42 @@ void App::closeTab(int index, bool confirmed) {
     }, tab.pid);
     InvalidateRect(hwnd, nullptr, FALSE);
 }
+void App::attachTerminal(HWND terminal, DWORD pid) {
+    DWORD owner = 0;
+    if (!pid || !GetWindowThreadProcessId(terminal, &owner) || owner != pid ||
+        GetParent(terminal) != hwnd || !(GetWindowLongPtrW(terminal, GWL_STYLE) & WS_CHILD)) return;
+    for (auto &tab : tabs) {
+        if (tab->pid != pid || tab->ended || tab->files) continue;
+        if (tab->terminal) {
+            // Polling can find the child before the engine finishes setting its initial size.
+            if (tab->terminal == terminal) layout();
+            return;
+        }
+        tab->terminal = terminal;
+        layout();
+        if (tab->closing) PostMessageW(terminal, WM_CLOSE, 0, 0);
+        else if (active >= 0 && tabs[active] == tab && GetForegroundWindow() == hwnd) focusActive();
+        // Only the connection settings dialog can save host changes during startup.
+        if (tab->configuring) { tab->configuring = false; refreshConnections(); }
+        return;
+    }
+}
 void App::poll() {
     for (int i = (int)tabs.size() - 1; i >= 0; --i) {
         auto &tab = *tabs[i];
-        if (!tab.files && !tab.ended && WaitForSingleObject(tab.process, 0) == WAIT_OBJECT_0) {
+        if (tab.files || tab.ended) continue;
+        if (WaitForSingleObject(tab.process, 0) == WAIT_OBJECT_0) {
             tab.ended = true; tab.terminal = nullptr;
             routingPanes.clear();
             if (tab.closing) { closeTab(i); continue; }
-            refresh(); layout();
+            if (tab.configuring) refreshConnections();
+            layout();
+        } else if (!tab.terminal) {
+            // A connected engine may have missed its one-shot attachment notification.
+            for (HWND child = GetWindow(hwnd, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT)) {
+                DWORD pid = 0; GetWindowThreadProcessId(child, &pid);
+                if (pid == tab.pid) { attachTerminal(child, pid); break; }
+            }
         }
     }
     refreshPaneFocus();
@@ -1560,7 +1597,7 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             SendMessageW(app->tooltips, TTM_SETDELAYTIME, TTDT_INITIAL, 650);
             SendMessageW(app->tooltips, TTM_SETDELAYTIME, TTDT_RESHOW, 150);
             SendMessageW(app->tooltips, TTM_SETDELAYTIME, TTDT_AUTOPOP, 20000);
-            for (int i = 0; i < 32; ++i) {
+            for (int i = 0; i < wook::maxTabs; ++i) {
                 TOOLINFOW tip{sizeof(tip)}; tip.uFlags = TTF_SUBCLASS; tip.hwnd = hwnd; tip.uId = 1000 + i;
                 tip.lpszText = LPSTR_TEXTCALLBACKW; SendMessageW(app->tooltips, TTM_ADDTOOLW, 0, (LPARAM)&tip);
             }
@@ -1847,16 +1884,7 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             if (!app->secondary && !GetPropW(hwnd,L"wShell.DragActive")) runUiSmoke(*app);
 #endif
             return 0;
-        case WM_APP + 42: {
-            HWND terminal=(HWND)wp; DWORD pid=0; GetWindowThreadProcessId(terminal,&pid);
-            for (size_t i=0;i<app->tabs.size();++i) if (app->tabs[i]->pid==pid && pid==(DWORD)lp && GetParent(terminal)==hwnd) {
-                app->tabs[i]->terminal=terminal; app->layout();
-                if (app->tabs[i]->closing) PostMessageW(terminal, WM_CLOSE, 0, 0);
-                else if ((int)i == app->active && GetForegroundWindow() == hwnd) app->focusActive();
-                app->refresh(); break;
-            }
-            return 0;
-        }
+        case WM_APP + 42: app->attachTerminal((HWND)wp, (DWORD)lp); return 0;
         case WM_APP + 43: {
             if (lp) {
                 bool owned=false;
@@ -1913,10 +1941,7 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             if (!request) return 0;
             ShowWindow(hwnd, IsIconic(hwnd) ? SW_RESTORE : SW_SHOW);
             SetForegroundWindow(hwnd);
-            if (request->mode == wook::LaunchRequest::Mode::connect) {
-                auto profile = wook::resolveLaunchProfile(*request); app->refresh();
-                app->connect(profile, true, false, false, request->files, {request->password.data(), request->password.size()}, request->remotePath);
-            }
+            if (request->mode == wook::LaunchRequest::Mode::connect) app->launch(*request);
             return 0;
         }
         case WM_DESTROY:
@@ -2013,8 +2038,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int show) 
         if (!migrationError.empty()) wsMessageBoxW(hwnd, migrationError.c_str(), L"wShell · Data migration", MB_OK | MB_ICONEXCLAMATION);
         if (launch.mode == wook::LaunchRequest::Mode::preview) app.action(Preview);
         else if (launch.mode == wook::LaunchRequest::Mode::connect) {
-            auto profile = wook::resolveLaunchProfile(launch); app.refresh();
-            app.connect(profile, true, false, false, launch.files, {launch.password.data(), launch.password.size()}, launch.remotePath);
+            app.launch(launch);
             launch.clearPassword();
         } else SetFocus(app.control(Quick));
         MSG msg;

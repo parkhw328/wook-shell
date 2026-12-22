@@ -31,6 +31,8 @@ const events = { authenticated: [], publicKeySignatures: 0, passwords: [], metho
 const clients = new Set();
 const syncInput = {};
 let passwordShells = 0;
+const reopen = process.argv.includes('--reopen');
+let reopenedInputs = 0;
 const signal = name => fs.writeFileSync(path.join(standalone, name + '.ready'), 'ready\n');
 const server = new Server({ hostKeys: [key] }, client => {
   let username = '';
@@ -73,6 +75,9 @@ const server = new Server({ hostKeys: [key] }, client => {
       session.on('shell', accept => {
         ++events.shells;
         const stream = accept();
+        if (reopen) stream.once('data', bytes => {
+          if (bytes.toString() === 'x' && ++reopenedInputs % 20 === 0) signal('reopen-' + reopenedInputs);
+        });
         if (username.startsWith('sync-')) {
           syncInput[username] = '';
           stream.write(username === 'sync-application' ? '\x1b[?1h' : '\x1b[?1l');
@@ -105,7 +110,7 @@ const server = new Server({ hostKeys: [key] }, client => {
   });
 });
 function run(executable, args, input = '', environment = {}) {
-  console.log('Running ' + path.basename(executable) + ' : ' + args.at(-1));
+  console.log('Running ' + path.basename(executable) + (args.length ? ' : ' + args.at(-1) : ''));
   return new Promise((resolve, reject) => {
     const child = spawn(executable, args, {
       cwd: path.dirname(executable), windowsHide: !environment.WOOK_TEST_PORT,
@@ -130,6 +135,17 @@ function registryDigest() {
   const before = registryDigest();
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const port = server.address().port;
+  if (reopen) {
+    const ui = path.join(standalone, 'wShell.exe');
+    fs.copyFileSync(path.join(binaries, 'ui-smoke-tests.exe'), ui);
+    const result = await run(ui, [], '', { WOOK_TEST_PORT: String(port), WOOK_TEST_FINGERPRINT: fingerprint, WOOK_TEST_REOPEN_ONLY: '1' });
+    assert.equal(result.code, 0, result.stderr);
+    assert.equal(fs.readFileSync(path.join(standalone, 'reopen-result.txt'), 'utf8').trim(), 'PASS');
+    assert.equal(events.shells, 40, 'Open exactly one SSH shell per saved tab in both rounds');
+    assert.equal(reopenedInputs, 40, 'Every shell received input');
+    console.log('PASS: 80 saved hosts, 20 SSH tabs closed and reopened, 40 shells received input');
+    return;
+  }
   const plink = path.join(binaries, 'plink.exe');
   const base = ['-ssh', '-P', String(port), '-l', 'none', '127.0.0.1'];
   let result = await run(plink, ['-batch', ...base, 'unknown']);

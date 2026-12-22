@@ -147,6 +147,16 @@ function records() {
   assert.ok(!records().some(r => r.name.startsWith('__wook_launch_')), 'SFTP launch credentials are consumed');
   await stop(filesOwner);
 
+  const workspace = start(renamed, ['-ssh', 'deploy@127.0.0.1', '-P', port, '--password-stdin'], password + '\n');
+  await until(() => shells === 9);
+  const burst = Array.from({ length: 20 }, () =>
+    start(executable, ['-ssh', 'deploy@127.0.0.1', '-P', port, '--password-stdin'], password + '\n'));
+  await until(() => burst.every(child => child.exitCode === 0) && shells === 29);
+  assert.equal(authenticated, 31, 'A burst of 20 launches authenticates exactly once per tab');
+  assert.equal(((await childArguments(workspace.pid)).match(/--terminal/g) || []).length, 21);
+  assert.ok(!records().some(r => r.name.startsWith('__wook_launch_')), 'Burst leaves no one-use password records');
+  await stop(workspace);
+
   const report = { passed: true, fileSessions, winscpUrlAndRelay: true, authenticated, shells, puttyArguments: true, longOptions: true, utf8Pipe: true, passwordSingleUse: true, savedHostPreserved: true, childArgumentsContainNoPassword: true,
     existingWindowTabs: true, differentServers: true, renamedExecutable: true, concurrentLaunches: true, relayedPasswordPipe: true, ownerRestart: true };
   fs.writeFileSync(path.join(artifact, 'result.json'), JSON.stringify(report, null, 2));

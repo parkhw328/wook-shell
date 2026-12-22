@@ -103,6 +103,11 @@ class ReleaseTest(unittest.TestCase):
         self.assertIn("has not been run", release.validation_note(refreshed))
         self.assertNotIn("workflow", refreshed)
 
+    def test_partial_vm_verification_keeps_ngs_unverified(self):
+        note = release.validation_note({"validation": {"windowsRuntime": "partial-vm", "ngs": "not-run"}})
+        self.assertIn("Selected Windows VM tests passed", note)
+        self.assertIn("NGS testing has not been run", note)
+
     def test_release_catalog_selects_latest_per_platform_and_preserves_manifest(self):
         root = Path(self.temp.name)
         releases = root / "release"

@@ -76,13 +76,13 @@ int wmain(int argc, wchar_t **argv) {
             { wook::LaunchRelay isolated; check(!isolated.forward(wook::LaunchRequest{}), "Separate data directory owns separate workspace"); }
             SetEnvironmentVariableW(L"WOOK_DATA_DIR", data.c_str());
             // The queue is bounded; a rejected request must not appear later.
-            for (int i = 0; i < 16; ++i) {
-                wook::LaunchRelay client; check(client.forward(wook::LaunchRequest{}), "Fill pending queue");
+            for (int i = 0; i < 32; ++i) {
+                wook::LaunchRelay client; check(client.forward(request()), "Accept a full workspace of pending launches");
             }
             bool rejected = false;
             try { wook::LaunchRelay client; client.forward(wook::LaunchRequest{}); } catch (const std::exception &) { rejected = true; }
             check(rejected, "Full queue rejects explicitly");
-            for (int i = 0; i < 16; ++i) check(owner.take() != nullptr, "Drain accepted requests");
+            for (int i = 0; i < 32; ++i) check(owner.take() != nullptr, "Drain accepted requests");
             check(!owner.take(), "Rejected request not queued");
             HWND detached=CreateWindowExW(0,L"STATIC",L"detached fixture",0,0,0,0,0,HWND_MESSAGE,nullptr,nullptr,nullptr);
             check(detached!=nullptr,"Create detached notification window");

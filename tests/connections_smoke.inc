@@ -90,7 +90,7 @@ void runConnectionsSmoke(App &app) {
             };
             messageTestTimer = SetTimer(nullptr, 0, 120, driveMessageTest);
             app.action(DeleteFolder); KillTimer(nullptr, messageTestTimer); messageTestAction = {};
-            require(messageTestError.empty(), "Folder deletion confirmation must respond");
+            require(messageTestError.empty(), messageTestError.c_str());
             if (choice == IDNO) require(app.selectedFolder() == L"Staging" && app.profiles.size() == 4, "Canceling folder deletion keeps all data and selection");
         }
         auto moved = std::find_if(app.profiles.begin(), app.profiles.end(), [](const auto &p) { return p.name == L"API 03"; });
@@ -107,7 +107,7 @@ void runConnectionsSmoke(App &app) {
             };
             messageTestTimer = SetTimer(nullptr, 0, 120, driveMessageTest);
             key(VK_DELETE); KillTimer(nullptr, messageTestTimer); messageTestAction = {};
-            require(messageTestError.empty(), "Host deletion keyboard confirmation must respond");
+            require(messageTestError.empty(), messageTestError.c_str());
             require(app.profiles.size() == (choice == 'N' ? 4u : 3u), "N preserves the host and Y deletes exactly one host");
             require(app.tabs.back().get() == tab, "Host deletion preserves open tabs");
         }

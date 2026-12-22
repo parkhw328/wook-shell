@@ -182,8 +182,7 @@ void readLaunchPassword(LaunchRequest &request) {
     request.password.resize(count);
     MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, buffer.bytes, (int)length, request.password.data(), count);
 }
-Profile resolveLaunchProfile(const LaunchRequest &request) {
-    auto profiles = loadProfiles();
+Profile resolveLaunchProfile(const LaunchRequest &request, std::span<const Profile> known) {
     const auto &p = request.profile;
     auto sameHost = [](const std::wstring &a, const std::wstring &b) {
         return CompareStringOrdinal(a.c_str(), -1, b.c_str(), -1, TRUE) == CSTR_EQUAL;
@@ -191,6 +190,14 @@ Profile resolveLaunchProfile(const LaunchRequest &request) {
     auto sameEndpoint = [&](const Profile &saved) {
         return saved.protocol == L"ssh" && sameHost(saved.host, p.host) && saved.port == p.port && saved.user == p.user;
     };
+    // The sidebar is a lookup hint. Check the actual destination again before supplying credentials.
+    for (const auto &saved : known) {
+        if (request.named ? !sameHost(saved.name, p.name) : !sameEndpoint(saved)) continue;
+        auto current = loadProfile(saved.name);
+        if (sameEndpoint(current)) return current;
+        break;
+    }
+    auto profiles = loadProfiles();
     if (request.named) for (const auto &saved : profiles) if (sameHost(saved.name, p.name)) {
         if (!sameEndpoint(saved)) throw std::runtime_error("That saved host name belongs to another address, port or account. Choose a different --name.");
         return saved;

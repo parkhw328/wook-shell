@@ -285,6 +285,9 @@ static void conpty_terminate(ConPTY *conpty)''')
     window = replace(window, "        run_toplevel_callbacks();",
                      "        run_toplevel_callbacks();\n        wookSftpResumeInput(wgs);")
     window = replace(window, "    dll_hijacking_protection();", "    dll_hijacking_protection();\n    wookWindowInit();")
+    # Sizing a hidden engine before SetParent must not steal focus from a pending dialog.
+    window = replace(window, "SWP_NOREDRAW | SWP_NOZORDER);",
+                     "SWP_NOREDRAW | SWP_NOZORDER | (wookParent || wookSftp ? SWP_NOACTIVATE : 0));")
     window = replace(window, "    ShowWindow(wgs->term_hwnd, show);\n    SetForegroundWindow(wgs->term_hwnd);",
                      "    if (!wookParent && !wookSftp) {\n        ShowWindow(wgs->term_hwnd, show);\n        SetForegroundWindow(wgs->term_hwnd);\n    }")
     window = replace(window, "    gui_terminal_ready(wgs->term_hwnd, &wgs->seat, wgs->backend);",

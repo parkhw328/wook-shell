@@ -195,7 +195,7 @@ struct LaunchRelay::State {
                 if (request->passwordStdin || (request->mode != LaunchRequest::Mode::connect && request->mode != LaunchRequest::Mode::workspace))
                     throw std::runtime_error("Unsupported relayed launch.");
                 std::lock_guard lock(mutex);
-                if (queue.size() < 16 && WaitForSingleObject(stopEvent.value, 0) == WAIT_TIMEOUT) {
+                if (queue.size() < maxTabs && WaitForSingleObject(stopEvent.value, 0) == WAIT_TIMEOUT) {
                     queue.push_back(std::move(request));
                     if (PostMessageW(window, launchRelayMessage, 0, 0)) ack = 1;
                     else queue.pop_back();

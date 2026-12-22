@@ -9,6 +9,7 @@
 #include "workspace_smoke.inc"
 #include "navigation_smoke.inc"
 #include "minimize_smoke.inc"
+#include "reopen_smoke.inc"
 #include "connections_smoke.inc"
 #include "tabs_smoke.inc"
 #include "sftp_shortcuts_smoke.inc"
@@ -55,6 +56,7 @@ template<typename Check> void testNativeKeys(const std::wstring &directory, Chec
     require(reopened && publicText(reopened.get()) == publicText(imported.get()), "Converted OpenSSH key changed");
 }
 void runUiSmoke(App &app) {
+    if (GetEnvironmentVariableW(L"WOOK_TEST_REOPEN_ONLY", nullptr, 0)) { runReopenSmoke(app); return; }
     if (GetEnvironmentVariableW(L"WOOK_TEST_MINIMIZE_ONLY", nullptr, 0)) { runMinimizeSmoke(app); return; }
     if (GetEnvironmentVariableW(L"WOOK_TEST_HELP_SCROLL_ONLY", nullptr, 0)) {
         KillTimer(app.hwnd, 1);

@@ -191,6 +191,25 @@ void saveApplicationSettings(std::optional<bool> confirmCloseTabs, std::optional
         !wsSave(store.get()))
         throw std::runtime_error("Cannot save workspace preferences. Check folder permissions and disk space.");
 }
+Profile loadProfile(const std::wstring &name) {
+    auto s = profileStore(name, false);
+    auto read = [&](const char *key, const char *fallback = "") { auto value = wsGet(s.get(), key); return wide(value ? value : fallback); };
+    Profile p; p.name = name; p.host = read("HostName"); p.user = read("UserName");
+    p.protocol = read("Protocol", "ssh"); p.keyFile = read("PublicKeyFile"); p.group = read("WookGroup");
+    p.alias = read("WookAlias"); p.tabColor = read("WookTabColor");
+    try {
+        auto order = read("WookOrder"); size_t end = 0;
+        if (!order.empty() && order.find_first_not_of(L"0123456789") == std::wstring::npos) {
+            auto value = std::stoul(order, &end);
+            if (end == order.size()) p.order = value;
+        }
+    } catch (...) { /* Older or invalid ordering falls back to the name. */ }
+    if (p.protocol == L"serial") p.host = read("SerialLine");
+    try { p.port = std::stoi(read(p.protocol == L"serial" ? "SerialSpeed" : "PortNumber", "22")); } catch (...) { p.port = defaultPort(p.protocol); }
+    try { p.fontSize = std::stoi(read("FontHeight", "9")); } catch (...) { p.fontSize = 9; }
+    p.passwordSaved = hasSavedPassword(s.get(), p);
+    return p;
+}
 std::vector<Profile> loadProfiles() {
     size_t count = 0;
     char **names = wsList(L"sessions", &count);
@@ -199,22 +218,7 @@ std::vector<Profile> loadProfiles() {
         for (size_t i = 0; i < count; ++i) {
             auto name = wide(names[i]);
             if (name == L"Default Settings" || name.starts_with(L"__wook_")) continue;
-            auto s = profileStore(name, false);
-            auto read = [&](const char *key, const char *fallback = "") { auto value = wsGet(s.get(), key); return wide(value ? value : fallback); };
-            Profile p; p.name = name; p.host = read("HostName"); p.user = read("UserName");
-            p.protocol = read("Protocol", "ssh"); p.keyFile = read("PublicKeyFile"); p.group = read("WookGroup");
-            p.alias = read("WookAlias"); p.tabColor = read("WookTabColor");
-            try {
-                auto order = read("WookOrder"); size_t end = 0;
-                if (!order.empty() && order.find_first_not_of(L"0123456789") == std::wstring::npos) {
-                    auto value = std::stoul(order, &end);
-                    if (end == order.size()) p.order = value;
-                }
-            } catch (...) { /* Older or invalid ordering falls back to the name. */ }
-            if (p.protocol == L"serial") p.host = read("SerialLine");
-            try { p.port = std::stoi(read(p.protocol == L"serial" ? "SerialSpeed" : "PortNumber", "22")); } catch (...) { p.port = defaultPort(p.protocol); }
-            try { p.fontSize = std::stoi(read("FontHeight", "9")); } catch (...) { p.fontSize = 9; }
-            p.passwordSaved = hasSavedPassword(s.get(), p);
+            auto p = loadProfile(name);
             if (!p.host.empty()) profiles.push_back(std::move(p));
         }
     } catch (...) { wsFreeList(names, count); throw; }

@@ -72,7 +72,8 @@ node tests/ssh/font-integration.cjs
 node tests/ssh/navigation-integration.cjs # 탐색 너비 드래그·저장·상태 보존·행별 툴팁
 node tests/ssh/help-scroll-integration.cjs # 단축키·라이선스의 스크롤 직후 픽셀과 메시지 동작
 node tests/ssh/message-integration.cjs # SSH·SFTP 동시 호스트 키 확인, 기존 셸 입력, SFTP 연결 거부 뒤 재접속
-node tests/ssh/launch-integration.cjs
+node tests/ssh/launch-integration.cjs # 기존 창에 SSH 20개 동시 전달과 일회용 암호 정리 포함
+node tests/ssh/integration.cjs --reopen # 저장 호스트 80개에서 20개씩 두 번 열어 화면 표시·입력·종료 검사
 node tests/ssh/key-import-integration.cjs # 공개키 선택·개인키 일치·등록·재사용·실제 서명
 node tests/ssh/mouse-integration.cjs
 node tests/ssh/mouse-integration.cjs --application-mouse

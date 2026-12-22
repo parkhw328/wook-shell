@@ -19,7 +19,7 @@ struct LaunchRequest {
 LaunchRequest parseLaunchArguments(std::span<const std::wstring_view> arguments);
 LaunchRequest parseLaunchCommand(const wchar_t *commandLine);
 void readLaunchPassword(LaunchRequest &request);
-Profile resolveLaunchProfile(const LaunchRequest &request);
+Profile resolveLaunchProfile(const LaunchRequest &request, std::span<const Profile> known = {});
 
 class LaunchPassword {
     std::wstring name_;
