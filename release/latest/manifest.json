@@ -1,26 +1,26 @@
 {
-  "version": "1.2.27",
+  "version": "1.2.28",
   "createdBy": "Hyunwook Park",
   "artifacts": [
     {
       "platform": "windows-x64",
       "file": "windows-x64/wShell.exe",
-      "bytes": 3789824,
-      "sha256": "4e9f00f0ab9166fcee34c09f57b4ba7264e17c97b0bf8acfede3b2d8fd9ad519"
+      "bytes": 3791360,
+      "sha256": "3fdb976e305a030fa674e9915383fe4687ba8316bb94b4d0856d6242475c8678"
     },
     {
       "platform": "windows-x64",
       "file": "windows-x64/wshell-windows-x64.zip",
-      "bytes": 1732374,
-      "sha256": "b557a1e61d381997c0b62684c891fad410a72ac8da764f39e3733205aafe4a7a"
+      "bytes": 1732904,
+      "sha256": "6a61616259f93f4466ad63fc08f1ba1797c1ac769539a5e5f0927f061572a193"
     }
   ],
-  "sourceCommit": "1b549e354f244d9d5a350522f02046b2ca4cfba1",
+  "sourceCommit": "3a6796389fd794bf60dc55e27b1cba16cf19f8b9",
   "sourceDirty": false,
   "buildHost": "linux",
   "build": {
-    "version": "1.2.27",
-    "sourceCommit": "1b549e354f244d9d5a350522f02046b2ca4cfba1",
+    "version": "1.2.28",
+    "sourceCommit": "3a6796389fd794bf60dc55e27b1cba16cf19f8b9",
     "sourceDirty": false,
     "host": "linux",
     "compiler": "clang version 23.1.2 (https://github.com/llvm/llvm-project.git 85ac560262434c9ccfc0c183ec22d4138ed647fb)",
@@ -46,11 +46,26 @@
       "libmingw32.a": "6d5bc14ef6512f14086cb6363c9eb84a0abf01f78e7eac862b79f939c4dd7e06",
       "libmingwex.a": "eb6aa4217b92a0d261f618abe92bb4807c6d230fbf50d33267651f5dbf84cf63"
     },
-    "binarySha256": "4e9f00f0ab9166fcee34c09f57b4ba7264e17c97b0bf8acfede3b2d8fd9ad519"
+    "binarySha256": "3fdb976e305a030fa674e9915383fe4687ba8316bb94b4d0856d6242475c8678"
   },
   "validation": {
     "staticPackage": "passed",
-    "windowsRuntime": "not-run",
-    "ngs": "not-run"
+    "windowsRuntime": "partial-vm",
+    "ngs": "not-run",
+    "windowsEnvironment": "Windows 11 x64 VM",
+    "windowsChecks": [
+      "core",
+      "launch-relay",
+      "ime",
+      "sftp-codec",
+      "file-drag",
+      "integration --reopen",
+      "launch",
+      "connections",
+      "minimize",
+      "message",
+      "release EXE with loopback SSH: 600 opens at 80 saved hosts and 80 opens at 2000 saved hosts"
+    ],
+    "windowsFocus": "Two runs stopped at foreground focus lookup before input. Two subsequent runs passed."
   }
 }
